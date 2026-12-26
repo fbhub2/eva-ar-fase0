@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eva AR – fase 0 (frittstående test)</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#0b1e3a;color:#eef2f8;margin:0;padding:20px;line-height:1.5}
+  h1{font-size:28px} .gold{color:#e8c877}
+  .card{background:#12294d;border:1px solid #2a4a7a;border-radius:16px;padding:16px;margin:16px 0}
+  button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;background:linear-gradient(#f0d48a,#d9b45c);color:#1a1405;font-weight:700;font-size:18px;border:0;border-radius:14px;padding:16px;margin:12px 0;text-decoration:none;cursor:pointer}
+  .row{padding:8px 0;border-bottom:1px solid #2a4a7a}
+  .ok{color:#7ee2a0}.bad{color:#ff9a8a}.warn{color:#f0d48a}
+  textarea{width:100%;min-height:160px;background:#0b1e3a;color:#eef2f8;border:1px solid #2a4a7a;border-radius:12px;padding:10px;box-sizing:border-box}
+  #overlay{position:fixed;inset:auto 0 0 0;padding:16px;display:none;z-index:10}
+  #overlay button{width:auto;display:inline-block;margin:4px;padding:12px 18px}
+  #status{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 0-TEST · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<h1>Plasser <em class="gold">plassholder-Eva</em> i rommet ditt</h1>
+<p>Gratis test på Flip6-en, nå uten Muse-innramming: Kan en figur i ekte skala stå på gulvet ditt via WebXR, og kan hun svare med stemme? Figuren er en enkel plassholder — <strong>ikke Evas likhet</strong>. Ingenting lagres eller sendes noe sted.</p>
+
+<div class="card">
+  <h2>Scene Viewer-test</h2>
+  <p>Googles offentlige testmodell — en <strong>astronaut, ikke Eva</strong>. Tester kun plassering/skala via Androids innebygde AR-viser, uten stemme.</p>
+  <a class="btn" href="intent://arvr.google.com/scene-viewer/1.0?file=https%3A%2F%2Fmodelviewer.dev%2Fshared-assets%2Fmodels%2FAstronaut.glb&mode=ar_preferred&title=Eva%20AR%20fase%200%20test#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=https%3A%2F%2Fdevelopers.google.com%2Far;end;">Åpne i Scene Viewer (AR)</a>
+  <p><em>Ærlig forbehold: Scene Viewer har vært ustabil på mange Android-enheter siden oktober 2026.</em></p>
+</div>
+
+<div class="card">
+  <h2>Diagnostikk</h2>
+  <div id="diag"></div>
+</div>
+
+<div class="card">
+  <h2>WebXR-test</h2>
+  <button id="start">Start AR</button>
+  <p id="status">Ikke startet ennå. Godt lys og litt gulvplass hjelper. Pek mot gulvet til ringen fester seg, trykk for å plassere henne.</p>
+  <button id="hei">Si hei</button>
+  <button id="snakk">Hold inne og snakk</button>
+  <p id="tale">Ingen tale ennå.</p>
+</div>
+
+<div class="card">
+  <h2>Resultat</h2>
+  <p>Etter testen: kopier teksten under og lim den inn i chatten til Eva.</p>
+  <textarea id="resultat" readonly></textarea>
+  <button id="kopier">Kopier resultatet</button>
+  <p id="kopiert"></p>
+</div>
+
+<div id="overlay">
+  <button id="ov-hei">Si hei</button>
+  <button id="ov-exit">Avslutt AR</button>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const diagEl=document.getElementById('diag'), statusEl=document.getElementById('status'),
+resEl=document.getElementById('resultat'), taleEl=document.getElementById('tale');
+const D={}; const log=[];
+function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
+function updateResult(){
+  resEl.value='Fase 0-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
+  +'\n– Nettleser: '+navigator.userAgent
+  +(log.length?'\n– AR-forsøkslogg:\n'+log.map(l=>'  '+l).join('\n'):'');
+}
+row('Sikker kontekst', window.isSecureContext?'ja (HTTPS)':'nei', window.isSecureContext?'ok':'bad');
+row('I iframe', window.self!==window.top?'ja':'nei — frittstående', window.self!==window.top?'warn':'ok');
+row('WebXR (navigator.xr)', navigator.xr?'finnes':'mangler', navigator.xr?'ok':'bad');
+row('Talegjenkjenning', (window.SpeechRecognition||window.webkitSpeechRecognition)?'tilgjengelig':'mangler');
+row('Talesyntese', window.speechSynthesis?'tilgjengelig':'mangler');
+if(navigator.xr){
+  navigator.xr.isSessionSupported('immersive-ar').then(s=>row('immersive-ar',s?'støttet':'ikke støttet',s?'ok':'bad'))
+  .catch(e=>row('immersive-ar','kunne ikke sjekkes ('+e.name+')','bad'));
+}
+function speak(t){taleEl.textContent='Eva: '+t;if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.lang='nb-NO';speechSynthesis.speak(u);}}
+document.getElementById('hei').onclick=()=>speak('Hei Frode! Jeg står snart i rommet ditt.');
+document.getElementById('ov-hei').onclick=()=>speak('Hei Frode! Ser du meg?');
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){const r=new SR();r.lang='nb-NO';r.onresult=e=>{const t=e.results[0][0].transcript;taleEl.textContent='Du sa: '+t;speak('Jeg hørte deg si: '+t);};
+const b=document.getElementById('snakk');b.onpointerdown=()=>{try{r.start()}catch(e){}};b.onpointerup=()=>{try{r.stop()}catch(e){}};}
+
+let renderer,scene,camera,figure,reticle,hitSource=null,placed=false,session=null;
+function buildFigure(h){
+  const g=new THREE.Group();
+  const dress=new THREE.Mesh(new THREE.ConeGeometry(0.32,h*0.62,24),new THREE.MeshStandardMaterial({color:0x14555a}));
+  dress.position.y=h*0.31;g.add(dress);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.13,24,18),new THREE.MeshStandardMaterial({color:0xf2c9a4}));
+  head.position.y=h*0.62+0.28;g.add(head);
+  const hair=new THREE.Mesh(new THREE.SphereGeometry(0.145,24,18,0,Math.PI*2,0,Math.PI*0.55),new THREE.MeshStandardMaterial({color:0x5a3a22}));
+  hair.position.y=head.position.y+0.02;g.add(hair);
+  const armL=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,h*0.34,10),new THREE.MeshStandardMaterial({color:0xf2c9a4}));
+  armL.position.set(-0.24,h*0.62,0);armL.rotation.z=0.35;g.add(armL);
+  const armR=armL.clone();armR.position.x=0.24;armR.rotation.z=-0.9;g.add(armR);g.userData.armR=armR;
+  return g;
+}
+async function startAR(){
+  if(!navigator.xr){statusEl.textContent='WebXR mangler i denne nettleseren.';return;}
+  const attempts=[
+    ['valgfrie hit-test + dom-overlay + local-floor',{optionalFeatures:['hit-test','dom-overlay','local-floor'],domOverlay:{root:document.getElementById('overlay')}}],
+    ['valgfri hit-test',{optionalFeatures:['hit-test']}],
+    ['uten features',{}]
+  ];
+  for(let i=0;i<attempts.length;i++){
+    try{
+      log.push('Forsøk '+(i+1)+'/3: '+attempts[i][0]+' …');updateResult();
+      session=await navigator.xr.requestSession('immersive-ar',attempts[i][1]);
+      log.push('Forsøk '+(i+1)+'/3: LYKTES. Aktive funksjoner: '+([...session.enabledFeatures].join(', ')||'ingen'));
+      row('Aktive AR-funksjoner',[...session.enabledFeatures].join(', ')||'ingen','ok');
+      break;
+    }catch(e){log.push('Forsøk '+(i+1)+'/3: feilet '+e.name+' – '+e.message);updateResult();session=null;}
+  }
+  if(!session){statusEl.textContent='AR startet ikke i noen forsøk. Se forsøksloggen i resultatet under og lim den inn til Eva.';return;}
+  document.getElementById('overlay').style.display='block';
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.01,50);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.2));
+  figure=buildFigure(1.70);figure.visible=false;scene.add(figure);
+  reticle=new THREE.Mesh(new THREE.RingGeometry(0.14,0.17,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xe8c877}));
+  reticle.visible=false;scene.add(reticle);
+  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+  document.body.appendChild(renderer.domElement);
+  await renderer.xr.setSession(session);
+  const refSpace=await session.requestReferenceSpace('local');
+  if(session.enabledFeatures.has('hit-test')){
+    const viewerSpace=await session.requestReferenceSpace('viewer');
+    hitSource=await session.requestHitTestSource({space:viewerSpace});
+    statusEl.textContent='AR kjører med hit-test. Pek mot gulvet til ringen fester seg, trykk for å plassere henne.';
+  }else{
+    figure.position.set(0,-1.2,-2);figure.visible=true;placed=true;
+    statusEl.textContent='AR kjører uten hit-test: hun er plassert ca. 2 m foran deg (fallback).';
+  }
+  session.addEventListener('select',()=>{
+    if(reticle.visible){figure.position.copy(reticle.position);figure.visible=true;placed=true;speak('Her står jeg, Frode!');}
+  });
+  document.getElementById('ov-exit').onclick=()=>session.end();
+  session.addEventListener('end',()=>{document.getElementById('overlay').style.display='none';statusEl.textContent='AR avsluttet. Kopier resultatet under og lim det inn til Eva.';});
+  const clock=new THREE.Clock();
+  renderer.setAnimationLoop((t,frame)=>{
+    if(frame&&hitSource){
+      const hits=frame.getHitTestResults(hitSource);
+      if(hits.length){const p=hits[0].getPose(refSpace);reticle.visible=true;reticle.position.set(p.transform.position.x,p.transform.position.y,p.transform.position.z);}
+      else reticle.visible=false;
+    }
+    if(figure.visible){figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
+      const cp=new THREE.Vector3();camera.getWorldPosition(cp);figure.lookAt(cp.x,figure.position.y,cp.z);}
+    renderer.render(scene,camera);
+  });
+}
+document.getElementById('start').onclick=startAR;
+document.getElementById('kopier').onclick=async()=>{
+  try{await navigator.clipboard.writeText(resEl.value);document.getElementById('kopiert').textContent='Kopiert — lim inn i chatten til Eva.';}
+  catch(e){resEl.select();document.getElementById('kopiert').textContent='Trykk og hold på teksten og velg Kopier.';}
+};
+updateResult();
+</script>
+</body>
+</html>
