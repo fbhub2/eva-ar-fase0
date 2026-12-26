@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eva AR – fase 2 (frittstående test)</title>
+<title>Eva AR – fase 3 antrekk (frittstående test)</title>
 <style>
   body{font-family:system-ui,sans-serif;background:#0b1e3a;color:#eef2f8;margin:0;padding:20px;line-height:1.5}
   h1{font-size:28px} .gold{color:#e8c877}
@@ -20,9 +20,9 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · MODUS/AVSLUTT-FIX LAGT TIL 26. DESEMBER 2026 · FASE 2 FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 3 ANTREKK LAGT TIL 26. DESEMBER 2026 · FASE 2 FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">Eva</em> i rommet ditt</h1>
-<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde/video av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. I «Levende»-modus beveger overkroppen seg rolig (video over helfigur-bildet); «Hel figur» er stillbildet alene. Mediene lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
+<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde/video av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. I «Levende»-modus beveger overkroppen seg rolig (video over helfigur-bildet); «Hel figur» er stillbildet alene. Med «Antrekk»-knappen i AR bytter hun mellom cream kjole, rød kjole, hverdag og trening — «Levende» finnes foreløpig kun til cream kjole. Mediene lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
 
 <div class="card">
   <h2>Scene Viewer — virker ikke på Flip6</h2>
@@ -59,6 +59,7 @@
   <button id="ov-replace">Plasser på nytt</button>
   <button id="ov-levende">Levende</button>
   <button id="ov-helfigur">Hel figur</button>
+  <button id="ov-antrekk">Antrekk</button>
   <button id="ov-smaller">Mindre</button>
   <button id="ov-bigger">Større</button>
   <button id="ov-exit">Avslutt AR</button>
@@ -89,7 +90,7 @@ window.addEventListener('pagehide',persistLog);
 window.addEventListener('beforeunload',persistLog);
 function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
 function updateResult(){
-  resEl.value='Fase 2-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
+  resEl.value='Fase 3-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
   +'\n– Nettleser: '+navigator.userAgent
   +(restoredLog.length?'\n– Forrige økt-loggen er gjenopprettet'+(restoredAt?' ('+new Date(restoredAt).toLocaleString('nb-NO')+')':'')+':\n'
     +(restoredDiag?Object.entries(restoredDiag).map(([k,v])=>'  – '+k+': '+v).join('\n')+'\n':'')
@@ -133,6 +134,7 @@ document.getElementById('hei').onclick=()=>{addLog('Knapp: Si hei (siden)');spea
 document.getElementById('ov-hei').onclick=()=>{addLog('Knapp: Si hei (overlay)');speak('Hei Frode! Ser du meg?');};
 document.getElementById('ov-levende').onclick=()=>{addLog('Knapp: Levende (overlay)');setEvaMode('levende','Levende-knappen');};
 document.getElementById('ov-helfigur').onclick=()=>{addLog('Knapp: Hel figur (overlay)');setEvaMode('helfigur','Hel figur-knappen');};
+document.getElementById('ov-antrekk').onclick=()=>{addLog('Knapp: Antrekk (overlay)');cycleOutfit();};
 // Tapp på overlay-knapper skal ikke også telle som plasseringstrykk (select) i AR.
 overlayEl.addEventListener('beforexrselect',e=>e.preventDefault());
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -211,13 +213,28 @@ function buildPlaceholder(h){
 // helfigur-bildet under (målt på frames: plan 0,573 m, topp 0,034 m under
 // bildets topp i byggehøyde). Resten av figuren er stillbildet.
 const EVA_HEIGHT=1.60, EVA_ASPECT=449/1408; // eva.png: 449x1408 px, byggehøyde; evaHeight styrer faktisk skala
+// Fase 3 antrekk: hvert bilde har eget aspekt (bredde/høyde fra PNG-en).
+// heightScale kompenserer positurer der noe rager over hodet (trenings-
+// antrekkets vinkende hånd), så kroppen — ikke hånden — blir evaHeight høy.
+// «Levende»-videoen hører kun til cream kjole.
+const OUTFITS=[
+  {id:'cream',name:'Cream kjole',file:'eva.png',aspect:449/1408,heightScale:1,levende:true},
+  {id:'rod',name:'Rød kjole',file:'eva-rod.png',aspect:472/1408,heightScale:1,levende:false},
+  {id:'hverdag',name:'Hverdag',file:'eva-hverdag.png',aspect:399/1408,heightScale:1,levende:false},
+  {id:'trening',name:'Trening',file:'eva-trening.png',aspect:526/1408,heightScale:1.06,levende:false}
+];
+let outfitIndex=0; const outfitTextures={};
 const VIDEO_PLANE=0.573, VIDEO_TOP=EVA_HEIGHT-0.034;
 let evaVideo=null, evaMode='levende'; // 'levende' (video) eller 'helfigur' (kun stillbilde)
+function outfitGeometry(outfit){
+  const h=EVA_HEIGHT*outfit.heightScale;
+  const geo=new THREE.PlaneGeometry(h*outfit.aspect,h);
+  geo.translate(0,h/2,0); // bunnen på gulvet, pust-skalering fra føttene
+  return geo;
+}
 function buildEvaBillboard(texture,videoTexture){
   const g=new THREE.Group();
-  const w=EVA_HEIGHT*EVA_ASPECT;
-  const geo=new THREE.PlaneGeometry(w,EVA_HEIGHT);
-  geo.translate(0,EVA_HEIGHT/2,0); // bunnen på gulvet, pust-skalering fra føttene
+  const geo=outfitGeometry(OUTFITS[outfitIndex]);
   const mat=new THREE.MeshBasicMaterial({map:texture,transparent:true,alphaTest:0.35,side:THREE.FrontSide});
   const mesh=new THREE.Mesh(geo,mat);
   g.add(mesh);g.userData.billboard=mesh;
@@ -247,6 +264,13 @@ function logVideoState(context){
     +', readyState='+evaVideo.readyState+'.');
 }
 function setEvaMode(mode,source){
+  if(mode==='levende'&&!OUTFITS[outfitIndex].levende){
+    mode='helfigur';
+    if(source){
+      addLog('Eva-modus: Levende bedt om, men finnes foreløpig kun til cream kjole — blir i Hel figur ('+OUTFITS[outfitIndex].name+').');
+      setGuide('Levende finnes foreløpig kun til cream kjole. Du har «'+OUTFITS[outfitIndex].name+'» på — trykk «Antrekk» tilbake til cream kjole for levende bevegelse.');
+    }
+  }
   evaMode=mode;
   const hasVideo=!!(figure&&figure.userData.videoMesh);
   if(hasVideo)figure.userData.videoMesh.visible=(mode==='levende');
@@ -265,6 +289,40 @@ function setEvaMode(mode,source){
     setGuide(mode==='levende'
       ?'Modus: Levende — overkroppen beveger seg (video over stillbildet). Se på hodet: det vender seg rolig side til side.'
       :'Modus: Hel figur — kun stillbildet, videoen er skjult og pauset. Ingen bevegelse i overkroppen nå.');
+  }
+}
+// Fase 3: sykl antrekk Cream kjole → Rød kjole → Hverdag → Trening → tilbake.
+// Tekstur + geometri (aspekt/fotfeste) byttes på samme billboard-mesh, så
+// plassering, anchor og høyde beholdes. Utenfor cream kjole skjules videoen
+// og modus blir Hel figur, med tydelig status.
+function cycleOutfit(){
+  if(!figure||!figure.userData.billboard){
+    setGuide('Antrekk kan byttes når AR kjører og Eva-bildet er lastet. Trykk «Start AR» først.');
+    addLog('Antrekk: ikke tilgjengelig (ingen Eva-figur lastet).');
+    return;
+  }
+  const next=(outfitIndex+1)%OUTFITS.length;
+  const outfit=OUTFITS[next];
+  const tex=outfitTextures[outfit.id];
+  if(!tex){
+    addLog('Antrekk: '+outfit.name+' ('+outfit.file+') er ikke lastet, beholder '+OUTFITS[outfitIndex].name+'.');
+    setGuide('Antrekket «'+outfit.name+'» lastet ikke, så hun beholder '+OUTFITS[outfitIndex].name+'.');
+    return;
+  }
+  outfitIndex=next;
+  const mesh=figure.userData.billboard;
+  mesh.material.map=tex;mesh.material.needsUpdate=true;
+  const oldGeo=mesh.geometry;mesh.geometry=outfitGeometry(outfit);oldGeo.dispose();
+  syncShadow();
+  addLog('Antrekk byttet til: '+outfit.name+' ('+outfit.file+').');
+  if(!outfit.levende&&evaMode==='levende'){
+    setEvaMode('helfigur',null);
+    setGuide('Antrekk: '+outfit.name+'. Levende finnes foreløpig kun til cream kjole, så nå er det Hel figur (stillbilde).');
+    logVideoState('etter antrekksbytte til '+outfit.name);
+  }else if(outfit.levende){
+    setGuide('Antrekk: '+outfit.name+'. Trykk «Levende» for rolig bevegelse i overkroppen.');
+  }else{
+    setGuide('Antrekk: '+outfit.name+' (Hel figur). Trykk «Antrekk» igjen for neste.');
   }
 }
 // Full stopp av video-elementet før XR-sesjonen avsluttes: pause, fjern src,
@@ -292,7 +350,8 @@ function buildShadow(){
 function syncShadow(){
   if(!shadowMesh||!figure)return;
   shadowMesh.position.set(figure.position.x,figure.position.y+0.01,figure.position.z);
-  const s=evaHeight/EVA_HEIGHT; // skyggen følger figurens bredde ved høydejustering
+  const o=OUTFITS[outfitIndex];
+  const s=(evaHeight/EVA_HEIGHT)*o.heightScale*(o.aspect/EVA_ASPECT); // skyggen følger figurens bredde (høyde + antrekk)
   shadowMesh.scale.set(s,1,0.55*s);
   shadowMesh.visible=figure.visible;
 }
@@ -309,16 +368,17 @@ function adjustHeight(delta){
 }
 // Last Eva-mediene fra samme side. Fallback-kjede med logging:
 // video+stillbilde («Levende») → kun stillbilde («Hel figur») → plassholder.
-function loadEvaTexture(){
+function loadEvaTexture(outfit){
+  outfit=outfit||OUTFITS[0];
   return new Promise(resolve=>{
     let done=false;
     const finish=(tex,err)=>{
       if(done)return;done=true;
-      if(tex){addLog('Eva-bilde lastet (eva.png).');resolve(tex);}
-      else{addLog('Eva-bilde lastet IKKE ('+(err||'ukjent feil')+').');resolve(null);}
+      if(tex){addLog('Eva-bilde lastet ('+outfit.file+', '+outfit.name+').');resolve(tex);}
+      else{addLog('Eva-bilde lastet IKKE ('+outfit.file+': '+(err||'ukjent feil')+').');resolve(null);}
     };
     setTimeout(()=>finish(null,'timeout etter 5 sekunder'),5000);
-    new THREE.TextureLoader().load('eva.png',
+    new THREE.TextureLoader().load(outfit.file,
       tex=>{tex.colorSpace=THREE.SRGBColorSpace;finish(tex);},
       undefined,
       err=>finish(null,(err&&err.message)||'lasting feilet'));
@@ -528,8 +588,12 @@ async function startAR(){
     addLog('Oppsett: bygger scene …');
     scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.01,50);
     scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.2));
-    addLog('Oppsett: laster Eva-medier (video + bilde) …');
-    const [evaTexture,videoEl]=await Promise.all([loadEvaTexture(),loadEvaVideo()]);
+    addLog('Oppsett: laster Eva-medier (video + antrekksbilder) …');
+    const [outfitTexList,videoEl]=await Promise.all([
+      Promise.all(OUTFITS.map(o=>loadEvaTexture(o))),loadEvaVideo()]);
+    OUTFITS.forEach((o,i)=>{outfitTextures[o.id]=outfitTexList[i];});
+    outfitIndex=0;
+    const evaTexture=outfitTextures.cream;
     evaVideo=videoEl;
     let videoTexture=null;
     if(evaTexture&&videoEl){
@@ -550,7 +614,7 @@ async function startAR(){
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
     renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
     const maxAniso=renderer.capabilities.getMaxAnisotropy();
-    if(evaTexture)evaTexture.anisotropy=maxAniso;
+    Object.values(outfitTextures).forEach(t=>{if(t)t.anisotropy=maxAniso;});
     if(videoTexture)videoTexture.anisotropy=maxAniso;
     renderer.domElement.style.cssText='position:fixed;inset:0;z-index:1;display:block;';
     document.body.appendChild(renderer.domElement);
@@ -628,7 +692,7 @@ async function startAR(){
       }
       if(figure.visible){
         if(figure.userData.armR)figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
-        if(figure.userData.billboard&&!(evaMode==='levende'&&figure.userData.videoMesh)){
+        if(figure.userData.billboard&&!(evaMode==='levende'&&figure.userData.videoMesh&&figure.userData.videoMesh.visible)){
           // Diskret «levende» bevegelse: svak pust og myk svai, fra føttene.
           const breath=Math.sin(clock.elapsedTime*1.4);
           figure.userData.billboard.scale.set(1+breath*0.002,1+breath*0.004,1);
