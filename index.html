@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · KNAPPFIX LAGT TIL 26. DESEMBER 2026 · FASE 0-TEST FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · ENABLEDFEATURES-FIX LAGT TIL 26. DESEMBER 2026 · FASE 0-TEST FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">plassholder-Eva</em> i rommet ditt</h1>
 <p>Gratis test på Flip6-en, nå uten Muse-innramming: Kan en figur i ekte skala stå på gulvet ditt via WebXR, og kan hun svare med stemme? Figuren er en enkel plassholder — <strong>ikke Evas likhet</strong>. Ingenting lagres eller sendes noe sted.</p>
 
@@ -112,12 +112,16 @@ overlayEl.addEventListener('beforexrselect',e=>e.preventDefault());
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const snakkBtn=document.getElementById('snakk');
 if(SR){
-  const r=new SR();r.lang='nb-NO';let listening=false;
-  r.onstart=()=>{listening=true;taleEl.textContent='Lytter … snakk nå, slipp knappen når du er ferdig.';addLog('Talegjenkjenning: startet');};
-  r.onresult=e=>{const t=e.results[0][0].transcript;taleEl.textContent='Du sa: '+t;addLog('Talegjenkjenning hørte: '+t);speak('Jeg hørte deg si: '+t);};
-  r.onerror=e=>{listening=false;taleEl.textContent='Talegjenkjenning feilet: '+e.error+'. Prøv igjen, og sjekk at mikrofon er tillatt for siden.';addLog('Talegjenkjenning feilet: '+e.error);};
-  r.onend=()=>{if(listening){listening=false;taleEl.textContent='Talegjenkjenning stoppet uten resultat. Hold knappen inne mens du snakker.';addLog('Talegjenkjenning: stoppet uten resultat');}};
-  snakkBtn.onpointerdown=e=>{e.preventDefault();addLog('Knapp: Hold inne og snakk (ned)');try{r.start();}catch(err){taleEl.textContent='Kunne ikke starte talegjenkjenning: '+err.name;addLog('Talegjenkjenning start feilet: '+err.name);}};
+  const r=new SR();r.lang='nb-NO';let listening=false,starting=false,gotResult=false;
+  r.onstart=()=>{starting=false;listening=true;gotResult=false;taleEl.textContent='Lytter … snakk nå, slipp knappen når du er ferdig.';addLog('Talegjenkjenning: startet');};
+  r.onresult=e=>{gotResult=true;const t=e.results[0][0].transcript;taleEl.textContent='Du sa: '+t;addLog('Talegjenkjenning hørte: '+t);speak('Jeg hørte deg si: '+t);};
+  r.onerror=e=>{starting=false;listening=false;taleEl.textContent='Talegjenkjenning feilet: '+e.error+'. Prøv igjen, og sjekk at mikrofon er tillatt for siden.';addLog('Talegjenkjenning feilet: '+e.error);};
+  r.onend=()=>{const wasListening=listening;starting=false;listening=false;if(wasListening&&!gotResult){taleEl.textContent='Talegjenkjenning stoppet uten resultat. Hold knappen inne mens du snakker.';addLog('Talegjenkjenning: stoppet uten resultat');}};
+  snakkBtn.onpointerdown=e=>{e.preventDefault();addLog('Knapp: Hold inne og snakk (ned)');
+    // Guard: dobbel start (raskt dobbeltrykk, eller trykk før onstart) gir InvalidStateError.
+    if(listening||starting){addLog('Talegjenkjenning: allerede i gang, ekstra start ignorert.');return;}
+    starting=true;
+    try{r.start();}catch(err){starting=false;listening=false;taleEl.textContent='Kunne ikke starte talegjenkjenning: '+err.name;addLog('Talegjenkjenning start feilet: '+err.name);}};
   const stopTalk=()=>{try{r.stop();}catch(err){}};
   snakkBtn.onpointerup=stopTalk;snakkBtn.onpointercancel=stopTalk;snakkBtn.onpointerleave=stopTalk;
 }else{
@@ -136,6 +140,10 @@ document.getElementById('kopier').onclick=async()=>{
 };
 
 let renderer,scene,camera,figure,reticle,hitSource=null,session=null;
+// session.enabledFeatures er en frossen array (FrozenArray), IKKE et Set:
+// den har includes(), ikke has(). Vi lager ett ekte Set ved sesjonsstart
+// og bruker det til alle funksjonssjekker.
+let features=new Set();
 let placed=false,placing=true,anchor=null,refSpace=null,refSpaceType='local';
 let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,currentYaw=null;
 let arStarting=false,arActive=false,pendingPlace=false,pendingPlaceSource='';
@@ -172,7 +180,7 @@ async function doPlace(frame){
   reticle.visible=false;reticleReady=false;
   const pos=figure.position;
   let anchorText='nei (fast posisjon)';
-  if(session.enabledFeatures.has('anchors')&&frame&&hitSource){
+  if(features.has('anchors')&&frame&&hitSource){
     try{
       const hits=frame.getHitTestResults(hitSource);
       if(hits.length&&hits[0].createAnchor){
@@ -185,7 +193,7 @@ async function doPlace(frame){
       anchor=null;
       anchorText='nei (createAnchor feilet: '+e.name+', fast posisjon)';
     }
-  }else if(!session.enabledFeatures.has('anchors')){
+  }else if(!features.has('anchors')){
     anchorText='nei (anchors ikke aktiv, fast posisjon)';
   }
   addLog('Plassering ('+pendingPlaceSource+'): referanserom '+refSpaceType+', anchor: '+anchorText+', posisjon x='+pos.x.toFixed(2)+' y='+pos.y.toFixed(2)+' z='+pos.z.toFixed(2)+'.');
@@ -220,7 +228,7 @@ function cleanupAR(reason){
   }
   if(hitSource){try{hitSource.cancel();}catch(e){}hitSource=null;}
   if(anchor){try{anchor.delete();}catch(e){}anchor=null;}
-  session=null;arActive=false;arStarting=false;placed=false;placing=true;pendingPlace=false;
+  session=null;features=new Set();arActive=false;arStarting=false;placed=false;placing=true;pendingPlace=false;
   reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;
   startBtn.disabled=false;startBtn.textContent='Start AR';
   setGuide('AR avsluttet. Kopier resultatet under og lim det inn til Eva.');
@@ -239,8 +247,11 @@ async function startAR(){
     try{
       addLog('Forsøk '+(i+1)+'/3: '+attempts[i][0]+' …');
       session=await navigator.xr.requestSession('immersive-ar',attempts[i][1]);
-      addLog('Forsøk '+(i+1)+'/3: LYKTES. Aktive funksjoner: '+([...session.enabledFeatures].join(', ')||'ingen'));
-      row('Aktive AR-funksjoner',[...session.enabledFeatures].join(', ')||'ingen','ok');
+      // enabledFeatures er FrozenArray — gjør den om til Set én gang, bruk Set overalt.
+      features=new Set(session.enabledFeatures||[]);
+      addLog('Forsøk '+(i+1)+'/3: LYKTES. Aktive funksjoner: '+([...features].join(', ')||'ingen'));
+      row('Aktive AR-funksjoner',[...features].join(', ')||'ingen','ok');
+      addLog('Funksjoner sjekket: hit-test='+(features.has('hit-test')?'ja':'nei')+', anchors='+(features.has('anchors')?'ja':'nei')+', local-floor='+(features.has('local-floor')?'ja':'nei')+', dom-overlay='+(features.has('dom-overlay')?'ja':'nei'));
       break;
     }catch(e){addLog('Forsøk '+(i+1)+'/3: feilet '+e.name+' – '+e.message);session=null;}
   }
@@ -266,7 +277,7 @@ async function startAR(){
     document.body.appendChild(renderer.domElement);
     // Bruk local-floor når den er aktiv, så gulvhøyden (y=0) er ekte gulv.
     // Samme referanserom i renderer og hit-test/anchor, ellers driver posisjonene fra hverandre.
-    refSpaceType=session.enabledFeatures.has('local-floor')?'local-floor':'local';
+    refSpaceType=features.has('local-floor')?'local-floor':'local';
     renderer.xr.setReferenceSpaceType(refSpaceType);
     addLog('Oppsett: kobler renderer til sesjonen (setSession) …');
     const hangTimer=setTimeout(()=>addLog('ADVARSEL: setSession har ikke svart på 5 sekunder — oppsettet henger her.'),5000);
@@ -283,7 +294,7 @@ async function startAR(){
     addLog('Referanserom i bruk: '+refSpaceType);
     row('Referanserom',refSpaceType,refSpaceType==='local-floor'?'ok':'warn');
     placed=false;placing=true;anchor=null;reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;pendingPlace=false;
-    if(session.enabledFeatures.has('hit-test')){
+    if(features.has('hit-test')){
       const viewerSpace=await session.requestReferenceSpace('viewer');
       hitSource=await session.requestHitTestSource({space:viewerSpace});
       addLog('Oppsett: hit-test klar.');
