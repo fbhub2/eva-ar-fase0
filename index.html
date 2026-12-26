@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 2 BEVEGELSE LAGT TIL 26. DESEMBER 2026 · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · MODUS/AVSLUTT-FIX LAGT TIL 26. DESEMBER 2026 · FASE 2 FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">Eva</em> i rommet ditt</h1>
 <p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde/video av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. I «Levende»-modus beveger overkroppen seg rolig (video over helfigur-bildet); «Hel figur» er stillbildet alene. Mediene lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
 
@@ -185,8 +185,9 @@ let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,current
 let arStarting=false,arActive=false,pendingPlace=false,pendingPlaceSource='';
 let endingSession=false,cleaningUp=false;
 // Standardhøyde 1,50 m (Frodes valgte høyde i fase 1-testen). Justeres med
-// Mindre/Større i overlay, 5 cm steg, 1,40–1,80 m, skalering fra føttene.
-let evaHeight=1.50;const EVA_HEIGHT_MIN=1.40,EVA_HEIGHT_MAX=1.80,EVA_HEIGHT_STEP=0.05;
+// Mindre/Større i overlay, 5 cm steg, 1,20–1,80 m, skalering fra føttene.
+// Minimum senket til 1,20 m 26.12: Frode justerte ned til gamle minimum 1,40.
+let evaHeight=1.50;const EVA_HEIGHT_MIN=1.20,EVA_HEIGHT_MAX=1.80,EVA_HEIGHT_STEP=0.05;
 const STABLE_MS=500, STABLE_RADIUS=0.03;
 // Fase 0-plassholderen beholdes som fallback hvis Eva-bildet ikke laster.
 function buildPlaceholder(h){
@@ -230,17 +231,53 @@ function buildEvaBillboard(texture,videoTexture){
   }
   return g;
 }
+function ts(){const d=new Date();return d.toLocaleTimeString('nb-NO',{hour12:false})+'.'+String(d.getMilliseconds()).padStart(3,'0');}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+// Faktisk video-tilstand, ikke bare ønsket modus. Frode opplevde 26.12 at
+// Hel figur/Levende «ikke virket» selv om loggen sa modus byttet — stillbilde
+// og video er samme positur, så forskjellen er subtil hvis videoen ikke
+// faktisk spiller. Denne linjen beviser synlighet/paused/currentTime.
+function logVideoState(context){
+  const vm=figure&&figure.userData.videoMesh;
+  if(!evaVideo){addLog('Video-tilstand ('+context+'): ingen video lastet, modus='+evaMode+'.');return;}
+  addLog('Video-tilstand ('+context+'): modus='+evaMode
+    +', videoplan synlig='+(vm?(vm.visible?'ja':'nei'):'finnes ikke')
+    +', paused='+(evaVideo.paused?'ja':'nei')
+    +', currentTime='+evaVideo.currentTime.toFixed(2)+'s'
+    +', readyState='+evaVideo.readyState+'.');
+}
 function setEvaMode(mode,source){
   evaMode=mode;
   const hasVideo=!!(figure&&figure.userData.videoMesh);
   if(hasVideo)figure.userData.videoMesh.visible=(mode==='levende');
   if(evaVideo){
-    if(mode==='levende'&&arActive){evaVideo.play().catch(e=>addLog('Eva-video play feilet: '+e.name));}
-    else evaVideo.pause();
+    if(mode==='levende'&&arActive){
+      evaVideo.play().then(()=>{if(source)logVideoState('etter Levende-bytte');})
+        .catch(e=>{addLog('Eva-video play feilet: '+e.name);logVideoState('play feilet');});
+    }else{
+      evaVideo.pause();
+    }
   }
   const label=mode==='levende'?'Levende (rolig bevegelse i overkroppen)':'Hel figur (stillbilde)';
-  if(source)addLog('Eva-modus: '+label+' via '+source+'.'+(mode==='levende'&&!hasVideo?' (Video ikke tilgjengelig, viser stillbilde.)':''));
-  if(source)setGuide('Modus: '+label+'.');
+  if(source){
+    addLog('Eva-modus: '+label+' via '+source+'.'+(mode==='levende'&&!hasVideo?' (Video ikke tilgjengelig, viser stillbilde.)':''));
+    if(mode!=='levende')logVideoState('etter Hel figur-bytte');
+    setGuide(mode==='levende'
+      ?'Modus: Levende — overkroppen beveger seg (video over stillbildet). Se på hodet: det vender seg rolig side til side.'
+      :'Modus: Hel figur — kun stillbildet, videoen er skjult og pauset. Ingen bevegelse i overkroppen nå.');
+  }
+}
+// Full stopp av video-elementet før XR-sesjonen avsluttes: pause, fjern src,
+// load() tømmer dekoderen, fjern elementet fra DOM. Æsj-krasjet 26.12 kom
+// etter Avslutt AR med video aktiv — dekoder + XR-kompositor som rives ned
+// samtidig er hovedmistenkt.
+function stopEvaVideo(context){
+  if(!evaVideo)return;
+  const v=evaVideo;evaVideo=null;
+  addLog('['+ts()+'] Stopper Eva-video helt ('+context+'): pause + fjern src + load().');
+  safeStep('pause Eva-video',()=>v.pause());
+  safeStep('fjern video-src',()=>{v.removeAttribute('src');v.load();});
+  safeStep('fjern video-element',()=>{if(v.parentNode)v.parentNode.removeChild(v);});
 }
 // Myk skygge-ellipse på gulvet, så hun «står» i rommet. Egen mesh utenfor
 // figur-gruppen: den følger plasseringen, men roterer ikke med yaw.
@@ -292,11 +329,15 @@ function loadEvaVideo(){
     const v=document.createElement('video');
     v.muted=true;v.loop=true;v.playsInline=true;v.autoplay=true;v.preload='auto';
     v.setAttribute('muted','');v.setAttribute('playsinline','');
+    // Skjult i DOM (ikke display:none): Chrome holder dekoderen i gang for
+    // elementer i dokumentet; et frittstående element kan bli pauset/throttlet.
+    v.style.cssText='position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:0;';
+    document.body.appendChild(v);
     let done=false;
     const finish=(ok,err)=>{
       if(done)return;done=true;
       if(ok){addLog('Eva-video lastet (eva-idle.webm).');resolve(v);}
-      else{addLog('Eva-video lastet IKKE ('+(err||'ukjent feil')+').');try{v.removeAttribute('src');v.load();}catch(e){}resolve(null);}
+      else{addLog('Eva-video lastet IKKE ('+(err||'ukjent feil')+').');try{v.removeAttribute('src');v.load();if(v.parentNode)v.parentNode.removeChild(v);}catch(e){}resolve(null);}
     };
     setTimeout(()=>finish(false,'timeout etter 5 sekunder'),5000);
     v.addEventListener('canplay',()=>finish(true),{once:true});
@@ -340,8 +381,17 @@ async function doPlace(frame){
     anchorText='nei (anchors ikke aktiv, fast posisjon)';
   }
   addLog('Plassering ('+pendingPlaceSource+'): referanserom '+refSpaceType+', anchor: '+anchorText+', posisjon x='+pos.x.toFixed(2)+' y='+pos.y.toFixed(2)+' z='+pos.z.toFixed(2)+'.');
-  setGuide(GUIDE_PLACED);
+  if(pos.y>0.25){
+    // y godt over 0 i local-floor = truffet en forhøyet flate (bord, seng,
+    // benk) eller gulv-estimatet er høyt. Ikke blokker, men si det tydelig.
+    addLog('ADVARSEL plassering: y='+pos.y.toFixed(2)+' m er over gulvet — plassert på forhøyet flate?');
+    setGuide('Hun er plassert, men y='+pos.y.toFixed(2).replace('.',',')+' m over gulvet — trolig truffet en forhøyet flate (bord/benk/seng). Bruk «Plasser på nytt» og pek på selve gulvet hvis hun står for høyt.');
+  }else{
+    setGuide(GUIDE_PLACED);
+  }
   speak('Her står jeg, Frode!');
+  // Bevis etter noen sekunder om videoen faktisk spiller der hun står.
+  setTimeout(()=>{if(arActive&&placed)logVideoState('3 s etter plassering');},3000);
 }
 document.getElementById('ov-place').onclick=()=>{addLog('Knapp: Plasser her (overlay)');requestPlace('Plasser her-knappen');};
 document.getElementById('ov-replace').onclick=()=>{
@@ -358,14 +408,23 @@ document.getElementById('ov-replace').onclick=()=>{
 document.getElementById('ov-smaller').onclick=()=>{addLog('Knapp: Mindre (overlay)');adjustHeight(-EVA_HEIGHT_STEP);};
 document.getElementById('ov-bigger').onclick=()=>{addLog('Knapp: Større (overlay)');adjustHeight(EVA_HEIGHT_STEP);};
 document.getElementById('ov-exit').onclick=async()=>{
-  addLog('Knapp: Avslutt AR (overlay)');
+  addLog('['+ts()+'] Knapp: Avslutt AR (overlay)');
   persistLog();
   const s=session;
   if(!s){cleanupAR('ingen sesjon');return;}
   if(endingSession){addLog('Avslutt AR: avslutning allerede i gang, ekstra trykk ignorert.');return;}
   endingSession=true;
+  // Trinnvis, myk avslutning (Æsj-krasj 26.12 etter Avslutt AR med video):
+  // 1) stopp video-dekoderen helt, 2) vent kort, 3) avslutt XR-sesjonen.
+  // Dispose/canvas-fjerning skjer enda senere i cleanupAR (1 s etter slutt).
+  stopEvaVideo('før session.end');
+  persistLog();
+  await sleep(250);
+  addLog('['+ts()+'] Avslutter XR-sesjonen (session.end) …');
+  persistLog();
   try{
     await s.end(); // 'end'-eventen kjører cleanupAR; finally under er sikkerhetsnett
+    addLog('['+ts()+'] session.end() ferdig.');
   }catch(e){
     addLog('session.end() feilet: '+e.name+' – '+e.message);
   }finally{
@@ -382,11 +441,13 @@ function cleanupAR(reason){
   if(cleaningUp)return;
   if(!arActive&&!arStarting&&!session&&!renderer)return;
   cleaningUp=true;
-  addLog('AR ryddet opp ('+reason+').');
+  addLog('['+ts()+'] AR ryddet opp ('+reason+').');
   persistLog();
   safeStep('skjul overlay',()=>{overlayEl.style.display='none';});
   safeStep('stopp talesyntese',()=>{if(window.speechSynthesis)speechSynthesis.cancel();});
-  safeStep('pause Eva-video',()=>{if(evaVideo)evaVideo.pause();});
+  // Full video-stopp også her (system-avslutning går ikke via Avslutt-knappen).
+  // Via knappen er videoen alt stoppet, da er dette en no-op.
+  stopEvaVideo('opprydding: '+reason);
   safeStep('stopp talegjenkjenning',()=>{if(stopRecognition)stopRecognition();});
   const oldRenderer=renderer,oldScene=scene;
   renderer=null;scene=null;
@@ -395,16 +456,24 @@ function cleanupAR(reason){
   hitSource=null;
   safeStep('slett anchor',()=>{if(anchor)anchor.delete();});
   anchor=null;
-  // Canvas-fjerning og dispose utsettes til etter at XR-sesjonen er helt
-  // avsluttet: å rive ned renderer/canvas synkront i 'end'-eventen, mens
-  // Chrome fortsatt river ned XR-kompositoren, er hovedmistenkt for at
-  // siden krasjet/lastet på nytt ved Avslutt AR på Flip6.
+  // Canvas-fjerning og dispose utsettes 1 sekund etter sesjonsslutt: å rive
+  // ned renderer/canvas/teksturer mens Chrome fortsatt river ned
+  // XR-kompositoren (og video-dekoderen) er hovedmistenkt for Æsj-krasjet
+  // 26.12. Video-elementet er på dette tidspunktet helt stoppet for over
+  // et sekund siden, så VideoTexture-dispose skjer ikke mot aktiv dekoder.
+  // Hvert steg logges med tidsstempel før det kjøres, så loggen viser
+  // nøyaktig hvor et eventuelt nytt krasj skjer.
+  addLog('['+ts()+'] Opprydding: venter 1000 ms før canvas/dispose …');
+  persistLog();
   setTimeout(()=>{
+    addLog('['+ts()+'] Opprydding: kobler renderer fra sesjon …');persistLog();
     safeStep('koble renderer fra sesjon',()=>{if(oldRenderer&&oldRenderer.xr)return oldRenderer.xr.setSession(null);});
+    addLog('['+ts()+'] Opprydding: fjerner canvas …');persistLog();
     safeStep('fjern canvas',()=>{
       if(oldRenderer&&oldRenderer.domElement&&oldRenderer.domElement.parentNode)
         oldRenderer.domElement.parentNode.removeChild(oldRenderer.domElement);
     });
+    addLog('['+ts()+'] Opprydding: dispose scene/teksturer …');persistLog();
     safeStep('dispose scene',()=>{
       if(oldScene)oldScene.traverse(o=>{
         if(o.geometry)o.geometry.dispose();
@@ -412,9 +481,11 @@ function cleanupAR(reason){
           ms.forEach(m=>{if(m.map)m.map.dispose();m.dispose();});}
       });
     });
+    addLog('['+ts()+'] Opprydding: dispose renderer …');persistLog();
     safeStep('dispose renderer',()=>{if(oldRenderer)oldRenderer.dispose();});
-    addLog('Opprydding ferdig (canvas/renderer frigjort etter sesjonsslutt).');
-  },300);
+    addLog('['+ts()+'] Opprydding ferdig (canvas/renderer frigjort 1000 ms etter sesjonsslutt).');
+    persistLog();
+  },1000);
   session=null;features=new Set();arActive=false;arStarting=false;endingSession=false;placed=false;placing=true;pendingPlace=false;shadowMesh=null;
   reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;
   startBtn.disabled=false;startBtn.textContent='Start AR';
@@ -576,6 +647,7 @@ async function startAR(){
     });
     arStarting=false;startBtn.textContent='AR kjører';
     addLog('Oppsett: ferdig, AR kjører.');
+    logVideoState('etter oppsett');
   }catch(e){
     addLog('Oppsett FEILET: '+e.name+' – '+e.message);
     setGuide('AR-oppsettet feilet ('+e.name+'). Avslutter sesjonen — kopier resultatet og lim det inn til Eva.');
