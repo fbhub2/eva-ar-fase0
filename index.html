@@ -20,9 +20,9 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 1 EVA-BILDE LAGT TIL 26. DESEMBER 2026 · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · STØRRELSE/AVSLUTT-FIX LAGT TIL 26. DESEMBER 2026 · FASE 1 FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">Eva</em> i rommet ditt</h1>
-<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. Bildet lastes fra samme side som denne, og ingenting lagres eller sendes noe sted.</p>
+<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. Bildet lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
 
 <div class="card">
   <h2>Scene Viewer — virker ikke på Flip6</h2>
@@ -48,6 +48,7 @@
   <p>Etter testen: kopier teksten under og lim den inn i chatten til Eva. Loggen viser nå også knappetrykk og hvert oppsett-steg, så vi ser nøyaktig hvor det stopper hvis noe feiler.</p>
   <textarea id="resultat" readonly></textarea>
   <button id="kopier">Kopier resultatet</button>
+  <button id="nullstill">Nullstill logg</button>
   <p id="kopiert"></p>
 </div>
 
@@ -56,6 +57,8 @@
   <button id="ov-place">Plasser her</button>
   <button id="ov-hei">Si hei</button>
   <button id="ov-replace">Plasser på nytt</button>
+  <button id="ov-smaller">Mindre</button>
+  <button id="ov-bigger">Større</button>
   <button id="ov-exit">Avslutt AR</button>
 </div>
 
@@ -67,11 +70,30 @@ resEl=document.getElementById('resultat'), taleEl=document.getElementById('tale'
 ovStatusEl=document.getElementById('ov-status'), overlayEl=document.getElementById('overlay'),
 startBtn=document.getElementById('start');
 const D={}; const log=[];
+// Loggen lagres løpende lokalt i nettleseren (localStorage), så den overlever
+// at siden krasjer/lastes på nytt ved Avslutt AR. Ingenting sendes noe sted.
+const LOG_KEY='eva-ar-logg-v1';
+let restoredLog=[],restoredDiag=null,restoredAt=null;
+try{
+  const saved=JSON.parse(localStorage.getItem(LOG_KEY)||'null');
+  if(saved&&Array.isArray(saved.log)&&saved.log.length){
+    restoredLog=saved.log;restoredDiag=saved.diag||null;restoredAt=saved.savedAt||null;
+  }
+}catch(e){/* localStorage utilgjengelig: loggen lever kun i minnet */}
+function persistLog(){
+  try{localStorage.setItem(LOG_KEY,JSON.stringify({diag:D,log:log,savedAt:new Date().toISOString()}));}catch(e){}
+}
+window.addEventListener('pagehide',persistLog);
+window.addEventListener('beforeunload',persistLog);
 function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
 function updateResult(){
   resEl.value='Fase 1-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
   +'\n– Nettleser: '+navigator.userAgent
+  +(restoredLog.length?'\n– Forrige økt-loggen er gjenopprettet'+(restoredAt?' ('+new Date(restoredAt).toLocaleString('nb-NO')+')':'')+':\n'
+    +(restoredDiag?Object.entries(restoredDiag).map(([k,v])=>'  – '+k+': '+v).join('\n')+'\n':'')
+    +restoredLog.map(l=>'  '+l).join('\n'):'')
   +(log.length?'\n– AR-logg:\n'+log.map(l=>'  '+l).join('\n'):'');
+  persistLog();
 }
 function addLog(l){log.push(l);updateResult();}
 let guideText='';
@@ -110,6 +132,7 @@ document.getElementById('ov-hei').onclick=()=>{addLog('Knapp: Si hei (overlay)')
 // Tapp på overlay-knapper skal ikke også telle som plasseringstrykk (select) i AR.
 overlayEl.addEventListener('beforexrselect',e=>e.preventDefault());
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let stopRecognition=null;
 const snakkBtn=document.getElementById('snakk');
 if(SR){
   const r=new SR();r.lang='nb-NO';let listening=false,starting=false,gotResult=false;
@@ -123,6 +146,7 @@ if(SR){
     starting=true;
     try{r.start();}catch(err){starting=false;listening=false;taleEl.textContent='Kunne ikke starte talegjenkjenning: '+err.name;addLog('Talegjenkjenning start feilet: '+err.name);}};
   const stopTalk=()=>{try{r.stop();}catch(err){}};
+  stopRecognition=()=>{try{r.abort();}catch(err){try{r.stop();}catch(e2){}}};
   snakkBtn.onpointerup=stopTalk;snakkBtn.onpointercancel=stopTalk;snakkBtn.onpointerleave=stopTalk;
 }else{
   snakkBtn.onclick=()=>{addLog('Knapp: Hold inne og snakk (ikke støttet)');taleEl.textContent='Talegjenkjenning mangler i denne nettleseren.';};
@@ -138,6 +162,14 @@ document.getElementById('kopier').onclick=async()=>{
     document.getElementById('kopiert').textContent=ok?'Kopiert — lim inn i chatten til Eva.':'Kopiering feilet automatisk: teksten er markert, trykk og hold og velg Kopier.';
   }
 };
+document.getElementById('nullstill').onclick=()=>{
+  restoredLog=[];restoredDiag=null;restoredAt=null;log.length=0;
+  try{localStorage.removeItem(LOG_KEY);}catch(e){}
+  updateResult();
+  // updateResult lagrer på nytt (tom logg + diagnostikk) — det er greit,
+  // den gamle økt-loggen er borte. Bekreftelsen vises synlig under knappene.
+  document.getElementById('kopiert').textContent='Loggen er nullstilt — lagret logg fra forrige økt er slettet fra nettleseren.';
+};
 
 let renderer,scene,camera,figure,shadowMesh,reticle,hitSource=null,session=null;
 // session.enabledFeatures er en frossen array (FrozenArray), IKKE et Set:
@@ -147,6 +179,10 @@ let features=new Set();
 let placed=false,placing=true,anchor=null,refSpace=null,refSpaceType='local';
 let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,currentYaw=null;
 let arStarting=false,arActive=false,pendingPlace=false,pendingPlaceSource='';
+let endingSession=false,cleaningUp=false;
+// Standardhøyde 1,60 m (1,70 opplevdes litt for stor). Justeres med
+// Mindre/Større i overlay, 5 cm steg, 1,40–1,80 m, skalering fra føttene.
+let evaHeight=1.60;const EVA_HEIGHT_MIN=1.40,EVA_HEIGHT_MAX=1.80,EVA_HEIGHT_STEP=0.05;
 const STABLE_MS=500, STABLE_RADIUS=0.03;
 // Fase 0-plassholderen beholdes som fallback hvis Eva-bildet ikke laster.
 function buildPlaceholder(h){
@@ -164,7 +200,7 @@ function buildPlaceholder(h){
 }
 // Fase 1: flatt Eva-bilde (billboard) i ekte skala. Gruppen har origo på
 // gulvet under føttene; planet er flyttet opp så bunnen står på y=0.
-const EVA_HEIGHT=1.70, EVA_ASPECT=449/1408; // eva.png: 449x1408 px
+const EVA_HEIGHT=1.60, EVA_ASPECT=449/1408; // eva.png: 449x1408 px, byggehøyde; evaHeight styrer faktisk skala
 function buildEvaBillboard(texture){
   const g=new THREE.Group();
   const w=EVA_HEIGHT*EVA_ASPECT;
@@ -188,7 +224,20 @@ function buildShadow(){
 function syncShadow(){
   if(!shadowMesh||!figure)return;
   shadowMesh.position.set(figure.position.x,figure.position.y+0.01,figure.position.z);
+  const s=evaHeight/EVA_HEIGHT; // skyggen følger figurens bredde ved høydejustering
+  shadowMesh.scale.set(s,1,0.55*s);
   shadowMesh.visible=figure.visible;
+}
+function applyHeight(){
+  if(figure){const s=evaHeight/EVA_HEIGHT;figure.scale.set(s,s,s);} // origo på gulvet: bunnen blir stående
+  syncShadow();
+}
+function adjustHeight(delta){
+  const next=Math.round(Math.min(EVA_HEIGHT_MAX,Math.max(EVA_HEIGHT_MIN,evaHeight+delta))*100)/100;
+  evaHeight=next;applyHeight();
+  const label='Høyde: '+evaHeight.toFixed(2).replace('.',',')+' m';
+  setGuide(label+(figure&&figure.visible?' — hun er justert mens hun står plassert.':' — gjelder når hun plasseres.'));
+  addLog('Høyde justert: '+label+'.');
 }
 // Last Eva-bildet fra samme side. Feiler det (eller tar over 5 s), brukes
 // plassholderen og det logges tydelig.
@@ -258,26 +307,71 @@ document.getElementById('ov-replace').onclick=()=>{
   addLog('Re-plassering startet (gammel anchor slettet hvis den fantes).');
   setGuide(GUIDE_SEARCH);
 };
-document.getElementById('ov-exit').onclick=()=>{
+document.getElementById('ov-smaller').onclick=()=>{addLog('Knapp: Mindre (overlay)');adjustHeight(-EVA_HEIGHT_STEP);};
+document.getElementById('ov-bigger').onclick=()=>{addLog('Knapp: Større (overlay)');adjustHeight(EVA_HEIGHT_STEP);};
+document.getElementById('ov-exit').onclick=async()=>{
   addLog('Knapp: Avslutt AR (overlay)');
-  if(session){try{session.end();}catch(e){addLog('Avslutt AR feilet: '+e.name);cleanupAR('avslutt-knapp feilet');}}
-  else{cleanupAR('ingen sesjon');}
-};
-function cleanupAR(reason){
-  addLog('AR ryddet opp ('+reason+').');
-  overlayEl.style.display='none';
-  if(renderer){
-    try{renderer.setAnimationLoop(null);}catch(e){}
-    if(renderer.domElement&&renderer.domElement.parentNode)renderer.domElement.parentNode.removeChild(renderer.domElement);
-    try{renderer.dispose();}catch(e){}
-    renderer=null;
+  persistLog();
+  const s=session;
+  if(!s){cleanupAR('ingen sesjon');return;}
+  if(endingSession){addLog('Avslutt AR: avslutning allerede i gang, ekstra trykk ignorert.');return;}
+  endingSession=true;
+  try{
+    await s.end(); // 'end'-eventen kjører cleanupAR; finally under er sikkerhetsnett
+  }catch(e){
+    addLog('session.end() feilet: '+e.name+' – '+e.message);
+  }finally{
+    cleanupAR('avslutt-knapp');
   }
-  if(hitSource){try{hitSource.cancel();}catch(e){}hitSource=null;}
-  if(anchor){try{anchor.delete();}catch(e){}anchor=null;}
-  session=null;features=new Set();arActive=false;arStarting=false;placed=false;placing=true;pendingPlace=false;shadowMesh=null;
+};
+function safeStep(name,fn){
+  try{const r=fn();if(r&&typeof r.catch==='function')r.catch(e=>addLog('Opprydding «'+name+'» feilet (async): '+(e&&e.name||'ukjent')));}
+  catch(e){addLog('Opprydding «'+name+'» feilet: '+e.name+' – '+e.message);}
+}
+function cleanupAR(reason){
+  // Idempotent: Avslutt-knapp, 'end'-event og feilveier kan alle kalle denne.
+  // Bare første kall rydder; resten er no-op, så ingenting avsluttes/fjernes to ganger.
+  if(cleaningUp)return;
+  if(!arActive&&!arStarting&&!session&&!renderer)return;
+  cleaningUp=true;
+  addLog('AR ryddet opp ('+reason+').');
+  persistLog();
+  safeStep('skjul overlay',()=>{overlayEl.style.display='none';});
+  safeStep('stopp talesyntese',()=>{if(window.speechSynthesis)speechSynthesis.cancel();});
+  safeStep('stopp talegjenkjenning',()=>{if(stopRecognition)stopRecognition();});
+  const oldRenderer=renderer,oldScene=scene;
+  renderer=null;scene=null;
+  safeStep('stopp animasjonsløkke',()=>{if(oldRenderer)oldRenderer.setAnimationLoop(null);});
+  safeStep('frigjør hitSource',()=>{if(hitSource)hitSource.cancel();});
+  hitSource=null;
+  safeStep('slett anchor',()=>{if(anchor)anchor.delete();});
+  anchor=null;
+  // Canvas-fjerning og dispose utsettes til etter at XR-sesjonen er helt
+  // avsluttet: å rive ned renderer/canvas synkront i 'end'-eventen, mens
+  // Chrome fortsatt river ned XR-kompositoren, er hovedmistenkt for at
+  // siden krasjet/lastet på nytt ved Avslutt AR på Flip6.
+  setTimeout(()=>{
+    safeStep('koble renderer fra sesjon',()=>{if(oldRenderer&&oldRenderer.xr)return oldRenderer.xr.setSession(null);});
+    safeStep('fjern canvas',()=>{
+      if(oldRenderer&&oldRenderer.domElement&&oldRenderer.domElement.parentNode)
+        oldRenderer.domElement.parentNode.removeChild(oldRenderer.domElement);
+    });
+    safeStep('dispose scene',()=>{
+      if(oldScene)oldScene.traverse(o=>{
+        if(o.geometry)o.geometry.dispose();
+        if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];
+          ms.forEach(m=>{if(m.map)m.map.dispose();m.dispose();});}
+      });
+    });
+    safeStep('dispose renderer',()=>{if(oldRenderer)oldRenderer.dispose();});
+    addLog('Opprydding ferdig (canvas/renderer frigjort etter sesjonsslutt).');
+  },300);
+  session=null;features=new Set();arActive=false;arStarting=false;endingSession=false;placed=false;placing=true;pendingPlace=false;shadowMesh=null;
   reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;
   startBtn.disabled=false;startBtn.textContent='Start AR';
+  cleaningUp=false;
   setGuide('AR avsluttet. Kopier resultatet under og lim det inn til Eva.');
+  persistLog();
 }
 async function startAR(){
   addLog('Knapp: Start AR');
@@ -317,7 +411,7 @@ async function startAR(){
     addLog('Oppsett: laster Eva-bilde …');
     const evaTexture=await loadEvaTexture();
     figure=evaTexture?buildEvaBillboard(evaTexture):buildPlaceholder(EVA_HEIGHT);
-    figure.visible=false;scene.add(figure);
+    figure.visible=false;applyHeight();scene.add(figure);
     shadowMesh=buildShadow();scene.add(shadowMesh);
     reticle=new THREE.Mesh(new THREE.RingGeometry(0.14,0.17,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xe8c877}));
     reticle.visible=false;scene.add(reticle);
@@ -423,8 +517,8 @@ async function startAR(){
     addLog('Oppsett FEILET: '+e.name+' – '+e.message);
     setGuide('AR-oppsettet feilet ('+e.name+'). Avslutter sesjonen — kopier resultatet og lim det inn til Eva.');
     const s=session;
+    if(s&&!endingSession){endingSession=true;try{await s.end();}catch(err){addLog('session.end() etter oppsettfeil feilet: '+err.name);}}
     cleanupAR('oppsett feilet');
-    if(s){try{await s.end();}catch(err){}}
   }
 }
 startBtn.onclick=startAR;
