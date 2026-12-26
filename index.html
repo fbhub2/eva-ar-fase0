@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eva AR – fase 0 (frittstående test)</title>
+<title>Eva AR – fase 1 (frittstående test)</title>
 <style>
   body{font-family:system-ui,sans-serif;background:#0b1e3a;color:#eef2f8;margin:0;padding:20px;line-height:1.5}
   h1{font-size:28px} .gold{color:#e8c877}
@@ -20,9 +20,9 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · ENABLEDFEATURES-FIX LAGT TIL 26. DESEMBER 2026 · FASE 0-TEST FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
-<h1>Plasser <em class="gold">plassholder-Eva</em> i rommet ditt</h1>
-<p>Gratis test på Flip6-en, nå uten Muse-innramming: Kan en figur i ekte skala stå på gulvet ditt via WebXR, og kan hun svare med stemme? Figuren er en enkel plassholder — <strong>ikke Evas likhet</strong>. Ingenting lagres eller sendes noe sted.</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 1 EVA-BILDE LAGT TIL 26. DESEMBER 2026 · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<h1>Plasser <em class="gold">Eva</em> i rommet ditt</h1>
+<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. Bildet lastes fra samme side som denne, og ingenting lagres eller sendes noe sted.</p>
 
 <div class="card">
   <h2>Scene Viewer — virker ikke på Flip6</h2>
@@ -69,7 +69,7 @@ startBtn=document.getElementById('start');
 const D={}; const log=[];
 function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
 function updateResult(){
-  resEl.value='Fase 0-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
+  resEl.value='Fase 1-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
   +'\n– Nettleser: '+navigator.userAgent
   +(log.length?'\n– AR-logg:\n'+log.map(l=>'  '+l).join('\n'):'');
 }
@@ -139,7 +139,7 @@ document.getElementById('kopier').onclick=async()=>{
   }
 };
 
-let renderer,scene,camera,figure,reticle,hitSource=null,session=null;
+let renderer,scene,camera,figure,shadowMesh,reticle,hitSource=null,session=null;
 // session.enabledFeatures er en frossen array (FrozenArray), IKKE et Set:
 // den har includes(), ikke has(). Vi lager ett ekte Set ved sesjonsstart
 // og bruker det til alle funksjonssjekker.
@@ -148,7 +148,8 @@ let placed=false,placing=true,anchor=null,refSpace=null,refSpaceType='local';
 let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,currentYaw=null;
 let arStarting=false,arActive=false,pendingPlace=false,pendingPlaceSource='';
 const STABLE_MS=500, STABLE_RADIUS=0.03;
-function buildFigure(h){
+// Fase 0-plassholderen beholdes som fallback hvis Eva-bildet ikke laster.
+function buildPlaceholder(h){
   const g=new THREE.Group();
   const dress=new THREE.Mesh(new THREE.ConeGeometry(0.32,h*0.62,24),new THREE.MeshStandardMaterial({color:0x14555a}));
   dress.position.y=h*0.31;g.add(dress);
@@ -160,6 +161,51 @@ function buildFigure(h){
   armL.position.set(-0.24,h*0.62,0);armL.rotation.z=0.35;g.add(armL);
   const armR=armL.clone();armR.position.x=0.24;armR.rotation.z=-0.9;g.add(armR);g.userData.armR=armR;
   return g;
+}
+// Fase 1: flatt Eva-bilde (billboard) i ekte skala. Gruppen har origo på
+// gulvet under føttene; planet er flyttet opp så bunnen står på y=0.
+const EVA_HEIGHT=1.70, EVA_ASPECT=449/1408; // eva.png: 449x1408 px
+function buildEvaBillboard(texture){
+  const g=new THREE.Group();
+  const w=EVA_HEIGHT*EVA_ASPECT;
+  const geo=new THREE.PlaneGeometry(w,EVA_HEIGHT);
+  geo.translate(0,EVA_HEIGHT/2,0); // bunnen på gulvet, pust-skalering fra føttene
+  const mat=new THREE.MeshBasicMaterial({map:texture,transparent:true,alphaTest:0.35,side:THREE.FrontSide});
+  const mesh=new THREE.Mesh(geo,mat);
+  g.add(mesh);g.userData.billboard=mesh;
+  return g;
+}
+// Myk skygge-ellipse på gulvet, så hun «står» i rommet. Egen mesh utenfor
+// figur-gruppen: den følger plasseringen, men roterer ikke med yaw.
+function buildShadow(){
+  const geo=new THREE.CircleGeometry(0.34,32);
+  geo.rotateX(-Math.PI/2);
+  const mat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.35,depthWrite:false});
+  const m=new THREE.Mesh(geo,mat);
+  m.scale.set(1,1,0.55);m.position.y=0.01;m.renderOrder=1;m.visible=false;
+  return m;
+}
+function syncShadow(){
+  if(!shadowMesh||!figure)return;
+  shadowMesh.position.set(figure.position.x,figure.position.y+0.01,figure.position.z);
+  shadowMesh.visible=figure.visible;
+}
+// Last Eva-bildet fra samme side. Feiler det (eller tar over 5 s), brukes
+// plassholderen og det logges tydelig.
+function loadEvaTexture(){
+  return new Promise(resolve=>{
+    let done=false;
+    const finish=(tex,err)=>{
+      if(done)return;done=true;
+      if(tex){addLog('Eva-bilde lastet (eva.png).');resolve(tex);}
+      else{addLog('Eva-bilde lastet IKKE ('+(err||'ukjent feil')+') — bruker plassholder-figuren fra fase 0.');resolve(null);}
+    };
+    setTimeout(()=>finish(null,'timeout etter 5 sekunder'),5000);
+    new THREE.TextureLoader().load('eva.png',
+      tex=>{tex.colorSpace=THREE.SRGBColorSpace;finish(tex);},
+      undefined,
+      err=>finish(null,(err&&err.message)||'lasting feilet'));
+  });
 }
 // Plassering skjer i animasjonsløkken (trenger fersk frame/hit for anchor).
 // Både «Plasser her»-knappen og skjermtrykk (select) ber om plassering herfra.
@@ -176,7 +222,7 @@ function requestPlace(source){
 }
 async function doPlace(frame){
   pendingPlace=false;
-  figure.position.copy(reticle.position);figure.visible=true;placed=true;placing=false;
+  figure.position.copy(reticle.position);figure.visible=true;placed=true;placing=false;syncShadow();
   reticle.visible=false;reticleReady=false;
   const pos=figure.position;
   let anchorText='nei (fast posisjon)';
@@ -207,7 +253,7 @@ document.getElementById('ov-replace').onclick=()=>{
   if(!hitSource){setGuide('Ingen hit-test i denne økten, så hun kan ikke plasseres på nytt her. Avslutt AR og start på nytt.');return;}
   if(!placed&&placing){setGuide(GUIDE_SEARCH);return;}
   if(anchor){try{anchor.delete();}catch(e){}anchor=null;}
-  placed=false;placing=true;pendingPlace=false;figure.visible=false;
+  placed=false;placing=true;pendingPlace=false;figure.visible=false;syncShadow();
   reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;
   addLog('Re-plassering startet (gammel anchor slettet hvis den fantes).');
   setGuide(GUIDE_SEARCH);
@@ -228,7 +274,7 @@ function cleanupAR(reason){
   }
   if(hitSource){try{hitSource.cancel();}catch(e){}hitSource=null;}
   if(anchor){try{anchor.delete();}catch(e){}anchor=null;}
-  session=null;features=new Set();arActive=false;arStarting=false;placed=false;placing=true;pendingPlace=false;
+  session=null;features=new Set();arActive=false;arStarting=false;placed=false;placing=true;pendingPlace=false;shadowMesh=null;
   reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;
   startBtn.disabled=false;startBtn.textContent='Start AR';
   setGuide('AR avsluttet. Kopier resultatet under og lim det inn til Eva.');
@@ -268,11 +314,16 @@ async function startAR(){
     addLog('Oppsett: bygger scene …');
     scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.01,50);
     scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.2));
-    figure=buildFigure(1.70);figure.visible=false;scene.add(figure);
+    addLog('Oppsett: laster Eva-bilde …');
+    const evaTexture=await loadEvaTexture();
+    figure=evaTexture?buildEvaBillboard(evaTexture):buildPlaceholder(EVA_HEIGHT);
+    figure.visible=false;scene.add(figure);
+    shadowMesh=buildShadow();scene.add(shadowMesh);
     reticle=new THREE.Mesh(new THREE.RingGeometry(0.14,0.17,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xe8c877}));
     reticle.visible=false;scene.add(reticle);
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
     renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+    if(evaTexture)evaTexture.anisotropy=renderer.capabilities.getMaxAnisotropy();
     renderer.domElement.style.cssText='position:fixed;inset:0;z-index:1;display:block;';
     document.body.appendChild(renderer.domElement);
     // Bruk local-floor når den er aktiv, så gulvhøyden (y=0) er ekte gulv.
@@ -301,7 +352,7 @@ async function startAR(){
       setGuide(GUIDE_SEARCH);
     }else{
       hitSource=null;placing=false;
-      figure.position.set(0,refSpaceType==='local-floor'?0:-1.2,-2);figure.visible=true;placed=true;
+      figure.position.set(0,refSpaceType==='local-floor'?0:-1.2,-2);figure.visible=true;placed=true;syncShadow();
       setGuide('AR kjører uten hit-test: hun er plassert ca. 2 m foran deg (fallback).');
       addLog('Plassering: fallback uten hit-test, ca. 2 m foran, referanserom '+refSpaceType+', anchor: nei.');
     }
@@ -344,11 +395,17 @@ async function startAR(){
         const anchorPose=frame.getPose(anchor.anchorSpace,refSpace);
         if(anchorPose){
           figure.position.set(anchorPose.transform.position.x,anchorPose.transform.position.y,anchorPose.transform.position.z);
-          figure.visible=true;
+          figure.visible=true;syncShadow();
         }
       }
       if(figure.visible){
-        figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
+        if(figure.userData.armR)figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
+        if(figure.userData.billboard){
+          // Diskret «levende» bevegelse: svak pust og myk svai, fra føttene.
+          const breath=Math.sin(clock.elapsedTime*1.4);
+          figure.userData.billboard.scale.set(1+breath*0.002,1+breath*0.004,1);
+          figure.userData.billboard.rotation.z=Math.sin(clock.elapsedTime*0.7)*0.003;
+        }
         // Kun yaw mot kamera, glattet — ingen pitch/roll, ingen lookAt-jitter.
         camera.getWorldPosition(camPos);
         const targetYaw=Math.atan2(camPos.x-figure.position.x,camPos.z-figure.position.z);
