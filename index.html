@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eva AR – fase 1 (frittstående test)</title>
+<title>Eva AR – fase 2 (frittstående test)</title>
 <style>
   body{font-family:system-ui,sans-serif;background:#0b1e3a;color:#eef2f8;margin:0;padding:20px;line-height:1.5}
   h1{font-size:28px} .gold{color:#e8c877}
@@ -20,9 +20,9 @@
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · STØRRELSE/AVSLUTT-FIX LAGT TIL 26. DESEMBER 2026 · FASE 1 FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 2 BEVEGELSE LAGT TIL 26. DESEMBER 2026 · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">Eva</em> i rommet ditt</h1>
-<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. Bildet lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
+<p>Gratis test på Flip6-en, nå uten Muse-innramming: Eva står på gulvet ditt via WebXR, i ekte skala, og kan svare med stemme. Ærlig sagt: figuren er et <strong>flatt bilde/video av Eva</strong> som vender seg mot deg — ikke ekte 3D ennå. I «Levende»-modus beveger overkroppen seg rolig (video over helfigur-bildet); «Hel figur» er stillbildet alene. Mediene lastes fra samme side som denne. AR-loggen lagres kun lokalt i nettleseren på telefonen din (så den overlever en sidelast), og ingenting sendes noe sted.</p>
 
 <div class="card">
   <h2>Scene Viewer — virker ikke på Flip6</h2>
@@ -57,6 +57,8 @@
   <button id="ov-place">Plasser her</button>
   <button id="ov-hei">Si hei</button>
   <button id="ov-replace">Plasser på nytt</button>
+  <button id="ov-levende">Levende</button>
+  <button id="ov-helfigur">Hel figur</button>
   <button id="ov-smaller">Mindre</button>
   <button id="ov-bigger">Større</button>
   <button id="ov-exit">Avslutt AR</button>
@@ -87,7 +89,7 @@ window.addEventListener('pagehide',persistLog);
 window.addEventListener('beforeunload',persistLog);
 function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
 function updateResult(){
-  resEl.value='Fase 1-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
+  resEl.value='Fase 2-test Eva AR (Flip6, frittstående side):\n'+Object.entries(D).map(([k,v])=>'– '+k+': '+v).join('\n')
   +'\n– Nettleser: '+navigator.userAgent
   +(restoredLog.length?'\n– Forrige økt-loggen er gjenopprettet'+(restoredAt?' ('+new Date(restoredAt).toLocaleString('nb-NO')+')':'')+':\n'
     +(restoredDiag?Object.entries(restoredDiag).map(([k,v])=>'  – '+k+': '+v).join('\n')+'\n':'')
@@ -129,6 +131,8 @@ function speak(t){
 // etter await-punkter. Da virker knappene (og logges) selv om AR-oppsettet feiler.
 document.getElementById('hei').onclick=()=>{addLog('Knapp: Si hei (siden)');speak('Hei Frode! Jeg står snart i rommet ditt.');};
 document.getElementById('ov-hei').onclick=()=>{addLog('Knapp: Si hei (overlay)');speak('Hei Frode! Ser du meg?');};
+document.getElementById('ov-levende').onclick=()=>{addLog('Knapp: Levende (overlay)');setEvaMode('levende','Levende-knappen');};
+document.getElementById('ov-helfigur').onclick=()=>{addLog('Knapp: Hel figur (overlay)');setEvaMode('helfigur','Hel figur-knappen');};
 // Tapp på overlay-knapper skal ikke også telle som plasseringstrykk (select) i AR.
 overlayEl.addEventListener('beforexrselect',e=>e.preventDefault());
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -180,9 +184,9 @@ let placed=false,placing=true,anchor=null,refSpace=null,refSpaceType='local';
 let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,currentYaw=null;
 let arStarting=false,arActive=false,pendingPlace=false,pendingPlaceSource='';
 let endingSession=false,cleaningUp=false;
-// Standardhøyde 1,60 m (1,70 opplevdes litt for stor). Justeres med
+// Standardhøyde 1,50 m (Frodes valgte høyde i fase 1-testen). Justeres med
 // Mindre/Større i overlay, 5 cm steg, 1,40–1,80 m, skalering fra føttene.
-let evaHeight=1.60;const EVA_HEIGHT_MIN=1.40,EVA_HEIGHT_MAX=1.80,EVA_HEIGHT_STEP=0.05;
+let evaHeight=1.50;const EVA_HEIGHT_MIN=1.40,EVA_HEIGHT_MAX=1.80,EVA_HEIGHT_STEP=0.05;
 const STABLE_MS=500, STABLE_RADIUS=0.03;
 // Fase 0-plassholderen beholdes som fallback hvis Eva-bildet ikke laster.
 function buildPlaceholder(h){
@@ -198,10 +202,17 @@ function buildPlaceholder(h){
   const armR=armL.clone();armR.position.x=0.24;armR.rotation.z=-0.9;g.add(armR);g.userData.armR=armR;
   return g;
 }
-// Fase 1: flatt Eva-bilde (billboard) i ekte skala. Gruppen har origo på
+// Fase 1/2: flatt Eva-bilde (billboard) i ekte skala. Gruppen har origo på
 // gulvet under føttene; planet er flyttet opp så bunnen står på y=0.
+// Fase 2 «Levende»: en rolig idle-video av overkroppen (eva-idle.webm, ekte
+// alpha, ping-pong-loop, alpha fadet ut nederst) ligger som eget plan litt
+// foran stillbildet, skalert/forskjøvet så hode og utringning treffer
+// helfigur-bildet under (målt på frames: plan 0,573 m, topp 0,034 m under
+// bildets topp i byggehøyde). Resten av figuren er stillbildet.
 const EVA_HEIGHT=1.60, EVA_ASPECT=449/1408; // eva.png: 449x1408 px, byggehøyde; evaHeight styrer faktisk skala
-function buildEvaBillboard(texture){
+const VIDEO_PLANE=0.573, VIDEO_TOP=EVA_HEIGHT-0.034;
+let evaVideo=null, evaMode='levende'; // 'levende' (video) eller 'helfigur' (kun stillbilde)
+function buildEvaBillboard(texture,videoTexture){
   const g=new THREE.Group();
   const w=EVA_HEIGHT*EVA_ASPECT;
   const geo=new THREE.PlaneGeometry(w,EVA_HEIGHT);
@@ -209,7 +220,27 @@ function buildEvaBillboard(texture){
   const mat=new THREE.MeshBasicMaterial({map:texture,transparent:true,alphaTest:0.35,side:THREE.FrontSide});
   const mesh=new THREE.Mesh(geo,mat);
   g.add(mesh);g.userData.billboard=mesh;
+  if(videoTexture){
+    const vgeo=new THREE.PlaneGeometry(VIDEO_PLANE,VIDEO_PLANE);
+    const vmat=new THREE.MeshBasicMaterial({map:videoTexture,transparent:true,alphaTest:0.2,side:THREE.FrontSide,depthWrite:false});
+    const vmesh=new THREE.Mesh(vgeo,vmat);
+    vmesh.position.set(0,VIDEO_TOP-VIDEO_PLANE/2,0.012);
+    vmesh.renderOrder=2;
+    g.add(vmesh);g.userData.videoMesh=vmesh;
+  }
   return g;
+}
+function setEvaMode(mode,source){
+  evaMode=mode;
+  const hasVideo=!!(figure&&figure.userData.videoMesh);
+  if(hasVideo)figure.userData.videoMesh.visible=(mode==='levende');
+  if(evaVideo){
+    if(mode==='levende'&&arActive){evaVideo.play().catch(e=>addLog('Eva-video play feilet: '+e.name));}
+    else evaVideo.pause();
+  }
+  const label=mode==='levende'?'Levende (rolig bevegelse i overkroppen)':'Hel figur (stillbilde)';
+  if(source)addLog('Eva-modus: '+label+' via '+source+'.'+(mode==='levende'&&!hasVideo?' (Video ikke tilgjengelig, viser stillbilde.)':''));
+  if(source)setGuide('Modus: '+label+'.');
 }
 // Myk skygge-ellipse på gulvet, så hun «står» i rommet. Egen mesh utenfor
 // figur-gruppen: den følger plasseringen, men roterer ikke med yaw.
@@ -239,21 +270,38 @@ function adjustHeight(delta){
   setGuide(label+(figure&&figure.visible?' — hun er justert mens hun står plassert.':' — gjelder når hun plasseres.'));
   addLog('Høyde justert: '+label+'.');
 }
-// Last Eva-bildet fra samme side. Feiler det (eller tar over 5 s), brukes
-// plassholderen og det logges tydelig.
+// Last Eva-mediene fra samme side. Fallback-kjede med logging:
+// video+stillbilde («Levende») → kun stillbilde («Hel figur») → plassholder.
 function loadEvaTexture(){
   return new Promise(resolve=>{
     let done=false;
     const finish=(tex,err)=>{
       if(done)return;done=true;
       if(tex){addLog('Eva-bilde lastet (eva.png).');resolve(tex);}
-      else{addLog('Eva-bilde lastet IKKE ('+(err||'ukjent feil')+') — bruker plassholder-figuren fra fase 0.');resolve(null);}
+      else{addLog('Eva-bilde lastet IKKE ('+(err||'ukjent feil')+').');resolve(null);}
     };
     setTimeout(()=>finish(null,'timeout etter 5 sekunder'),5000);
     new THREE.TextureLoader().load('eva.png',
       tex=>{tex.colorSpace=THREE.SRGBColorSpace;finish(tex);},
       undefined,
       err=>finish(null,(err&&err.message)||'lasting feilet'));
+  });
+}
+function loadEvaVideo(){
+  return new Promise(resolve=>{
+    const v=document.createElement('video');
+    v.muted=true;v.loop=true;v.playsInline=true;v.autoplay=true;v.preload='auto';
+    v.setAttribute('muted','');v.setAttribute('playsinline','');
+    let done=false;
+    const finish=(ok,err)=>{
+      if(done)return;done=true;
+      if(ok){addLog('Eva-video lastet (eva-idle.webm).');resolve(v);}
+      else{addLog('Eva-video lastet IKKE ('+(err||'ukjent feil')+').');try{v.removeAttribute('src');v.load();}catch(e){}resolve(null);}
+    };
+    setTimeout(()=>finish(false,'timeout etter 5 sekunder'),5000);
+    v.addEventListener('canplay',()=>finish(true),{once:true});
+    v.addEventListener('error',()=>finish(false,(v.error&&('mediafeil '+v.error.code))||'lasting feilet'),{once:true});
+    v.src='eva-idle.webm';
   });
 }
 // Plassering skjer i animasjonsløkken (trenger fersk frame/hit for anchor).
@@ -338,6 +386,7 @@ function cleanupAR(reason){
   persistLog();
   safeStep('skjul overlay',()=>{overlayEl.style.display='none';});
   safeStep('stopp talesyntese',()=>{if(window.speechSynthesis)speechSynthesis.cancel();});
+  safeStep('pause Eva-video',()=>{if(evaVideo)evaVideo.pause();});
   safeStep('stopp talegjenkjenning',()=>{if(stopRecognition)stopRecognition();});
   const oldRenderer=renderer,oldScene=scene;
   renderer=null;scene=null;
@@ -408,16 +457,30 @@ async function startAR(){
     addLog('Oppsett: bygger scene …');
     scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.01,50);
     scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.2));
-    addLog('Oppsett: laster Eva-bilde …');
-    const evaTexture=await loadEvaTexture();
-    figure=evaTexture?buildEvaBillboard(evaTexture):buildPlaceholder(EVA_HEIGHT);
+    addLog('Oppsett: laster Eva-medier (video + bilde) …');
+    const [evaTexture,videoEl]=await Promise.all([loadEvaTexture(),loadEvaVideo()]);
+    evaVideo=videoEl;
+    let videoTexture=null;
+    if(evaTexture&&videoEl){
+      videoTexture=new THREE.VideoTexture(videoEl);
+      videoTexture.colorSpace=THREE.SRGBColorSpace;
+      addLog('Eva-medium: video (levende overkropp over stillbilde).');
+    }else if(evaTexture){
+      addLog('Eva-medium: stillbilde (video utilgjengelig).');
+    }else{
+      addLog('Eva-medium: plassholder (bilde og video utilgjengelig).');
+    }
+    figure=evaTexture?buildEvaBillboard(evaTexture,videoTexture):buildPlaceholder(EVA_HEIGHT);
+    setEvaMode(evaMode,null);
     figure.visible=false;applyHeight();scene.add(figure);
     shadowMesh=buildShadow();scene.add(shadowMesh);
     reticle=new THREE.Mesh(new THREE.RingGeometry(0.14,0.17,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xe8c877}));
     reticle.visible=false;scene.add(reticle);
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
     renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
-    if(evaTexture)evaTexture.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    const maxAniso=renderer.capabilities.getMaxAnisotropy();
+    if(evaTexture)evaTexture.anisotropy=maxAniso;
+    if(videoTexture)videoTexture.anisotropy=maxAniso;
     renderer.domElement.style.cssText='position:fixed;inset:0;z-index:1;display:block;';
     document.body.appendChild(renderer.domElement);
     // Bruk local-floor når den er aktiv, så gulvhøyden (y=0) er ekte gulv.
@@ -494,7 +557,7 @@ async function startAR(){
       }
       if(figure.visible){
         if(figure.userData.armR)figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
-        if(figure.userData.billboard){
+        if(figure.userData.billboard&&!(evaMode==='levende'&&figure.userData.videoMesh)){
           // Diskret «levende» bevegelse: svak pust og myk svai, fra føttene.
           const breath=Math.sin(clock.elapsedTime*1.4);
           figure.userData.billboard.scale.set(1+breath*0.002,1+breath*0.004,1);
