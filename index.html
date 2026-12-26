@@ -14,11 +14,12 @@
   textarea{width:100%;min-height:160px;background:#0b1e3a;color:#eef2f8;border:1px solid #2a4a7a;border-radius:12px;padding:10px;box-sizing:border-box}
   #overlay{position:fixed;inset:auto 0 0 0;padding:16px;display:none;z-index:10}
   #overlay button{width:auto;display:inline-block;margin:4px;padding:12px 18px}
+  #ov-status{background:rgba(11,30,58,.85);border:1px solid #2a4a7a;border-radius:12px;padding:10px 14px;margin:0 4px 8px;font-size:16px}
   #status{white-space:pre-wrap}
 </style>
 </head>
 <body>
-<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · FASE 0-TEST · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
+<p class="gold">SIST OPPDATERT: 26. DESEMBER 2026 · PLASSERING-STABILISERING LAGT TIL 26. DESEMBER 2026 · FASE 0-TEST FORTSATT · FRITTSTÅENDE SIDE (UTENFOR MUSE)</p>
 <h1>Plasser <em class="gold">plassholder-Eva</em> i rommet ditt</h1>
 <p>Gratis test på Flip6-en, nå uten Muse-innramming: Kan en figur i ekte skala stå på gulvet ditt via WebXR, og kan hun svare med stemme? Figuren er en enkel plassholder — <strong>ikke Evas likhet</strong>. Ingenting lagres eller sendes noe sted.</p>
 
@@ -37,7 +38,7 @@
 <div class="card">
   <h2>WebXR-test</h2>
   <button id="start">Start AR</button>
-  <p id="status">Ikke startet ennå. Godt lys og litt gulvplass hjelper. Pek mot gulvet til ringen fester seg, trykk for å plassere henne.</p>
+  <p id="status">Ikke startet ennå. Godt lys og et teksturert gulv (teppe, treverk, fliser med mønster) hjelper. Beveg telefonen sakte side til side mot gulvet til ringen blir grønn, trykk så for å plassere henne. Gul ring = søker/stabiliserer, grønn ring = klar.</p>
   <button id="hei">Si hei</button>
   <button id="snakk">Hold inne og snakk</button>
   <p id="tale">Ingen tale ennå.</p>
@@ -52,7 +53,9 @@
 </div>
 
 <div id="overlay">
+  <p id="ov-status">Godt lys og teksturert gulv hjelper. Beveg telefonen sakte side til side til ringen blir grønn.</p>
   <button id="ov-hei">Si hei</button>
+  <button id="ov-replace">Plasser på nytt</button>
   <button id="ov-exit">Avslutt AR</button>
 </div>
 
@@ -60,7 +63,8 @@
 <script type="module">
 import * as THREE from 'three';
 const diagEl=document.getElementById('diag'), statusEl=document.getElementById('status'),
-resEl=document.getElementById('resultat'), taleEl=document.getElementById('tale');
+resEl=document.getElementById('resultat'), taleEl=document.getElementById('tale'),
+ovStatusEl=document.getElementById('ov-status');
 const D={}; const log=[];
 function row(k,v,cls){D[k]=v;const d=document.createElement('div');d.className='row';d.innerHTML='<strong>'+k+'</strong><br><span class="'+(cls||'')+'">'+v+'</span>';diagEl.appendChild(d);updateResult();}
 function updateResult(){
@@ -68,6 +72,13 @@ function updateResult(){
   +'\n– Nettleser: '+navigator.userAgent
   +(log.length?'\n– AR-forsøkslogg:\n'+log.map(l=>'  '+l).join('\n'):'');
 }
+function addLog(l){log.push(l);updateResult();}
+let guideText='';
+function setGuide(t){if(t===guideText)return;guideText=t;statusEl.textContent=t;ovStatusEl.textContent=t;}
+const GUIDE_SEARCH='Søker etter gulv: godt lys og teksturert gulv hjelper. Beveg telefonen sakte side til side mot gulvet.';
+const GUIDE_STABILISE='Gul ring: funnet gulv, stabiliserer … hold telefonen rolig et øyeblikk til ringen blir grønn.';
+const GUIDE_READY='Grønn ring: klar! Trykk på skjermen for å plassere henne her.';
+const GUIDE_PLACED='Hun er plassert og skal stå fast. Trykk flytter henne ikke — bruk «Plasser på nytt» hvis du vil flytte henne.';
 row('Sikker kontekst', window.isSecureContext?'ja (HTTPS)':'nei', window.isSecureContext?'ok':'bad');
 row('I iframe', window.self!==window.top?'ja':'nei — frittstående', window.self!==window.top?'warn':'ok');
 row('WebXR (navigator.xr)', navigator.xr?'finnes':'mangler', navigator.xr?'ok':'bad');
@@ -80,11 +91,16 @@ if(navigator.xr){
 function speak(t){taleEl.textContent='Eva: '+t;if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.lang='nb-NO';speechSynthesis.speak(u);}}
 document.getElementById('hei').onclick=()=>speak('Hei Frode! Jeg står snart i rommet ditt.');
 document.getElementById('ov-hei').onclick=()=>speak('Hei Frode! Ser du meg?');
+// Tapp på overlay-knapper skal ikke også telle som plasseringstrykk (select) i AR.
+document.getElementById('overlay').addEventListener('beforexrselect',e=>e.preventDefault());
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){const r=new SR();r.lang='nb-NO';r.onresult=e=>{const t=e.results[0][0].transcript;taleEl.textContent='Du sa: '+t;speak('Jeg hørte deg si: '+t);};
 const b=document.getElementById('snakk');b.onpointerdown=()=>{try{r.start()}catch(e){}};b.onpointerup=()=>{try{r.stop()}catch(e){}};}
 
-let renderer,scene,camera,figure,reticle,hitSource=null,placed=false,session=null;
+let renderer,scene,camera,figure,reticle,hitSource=null,session=null;
+let placed=false,placing=true,anchor=null,refSpace=null,refSpaceType='local';
+let reticleReady=false,stableSince=null,stablePos=null,reticleInit=false,currentYaw=null;
+const STABLE_MS=500, STABLE_RADIUS=0.03;
 function buildFigure(h){
   const g=new THREE.Group();
   const dress=new THREE.Mesh(new THREE.ConeGeometry(0.32,h*0.62,24),new THREE.MeshStandardMaterial({color:0x14555a}));
@@ -101,18 +117,18 @@ function buildFigure(h){
 async function startAR(){
   if(!navigator.xr){statusEl.textContent='WebXR mangler i denne nettleseren.';return;}
   const attempts=[
-    ['valgfrie hit-test + dom-overlay + local-floor',{optionalFeatures:['hit-test','dom-overlay','local-floor'],domOverlay:{root:document.getElementById('overlay')}}],
+    ['valgfrie hit-test + dom-overlay + local-floor + anchors',{optionalFeatures:['hit-test','dom-overlay','local-floor','anchors'],domOverlay:{root:document.getElementById('overlay')}}],
     ['valgfri hit-test',{optionalFeatures:['hit-test']}],
     ['uten features',{}]
   ];
   for(let i=0;i<attempts.length;i++){
     try{
-      log.push('Forsøk '+(i+1)+'/3: '+attempts[i][0]+' …');updateResult();
+      addLog('Forsøk '+(i+1)+'/3: '+attempts[i][0]+' …');
       session=await navigator.xr.requestSession('immersive-ar',attempts[i][1]);
-      log.push('Forsøk '+(i+1)+'/3: LYKTES. Aktive funksjoner: '+([...session.enabledFeatures].join(', ')||'ingen'));
+      addLog('Forsøk '+(i+1)+'/3: LYKTES. Aktive funksjoner: '+([...session.enabledFeatures].join(', ')||'ingen'));
       row('Aktive AR-funksjoner',[...session.enabledFeatures].join(', ')||'ingen','ok');
       break;
-    }catch(e){log.push('Forsøk '+(i+1)+'/3: feilet '+e.name+' – '+e.message);updateResult();session=null;}
+    }catch(e){addLog('Forsøk '+(i+1)+'/3: feilet '+e.name+' – '+e.message);session=null;}
   }
   if(!session){statusEl.textContent='AR startet ikke i noen forsøk. Se forsøksloggen i resultatet under og lim den inn til Eva.';return;}
   document.getElementById('overlay').style.display='block';
@@ -124,30 +140,122 @@ async function startAR(){
   renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
   renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
   document.body.appendChild(renderer.domElement);
+  // Bruk local-floor når den er aktiv, så gulvhøyden (y=0) er ekte gulv.
+  // Samme referanserom i renderer og hit-test/anchor, ellers driver posisjonene fra hverandre.
+  refSpaceType=session.enabledFeatures.has('local-floor')?'local-floor':'local';
+  renderer.xr.setReferenceSpaceType(refSpaceType);
   await renderer.xr.setSession(session);
-  const refSpace=await session.requestReferenceSpace('local');
+  try{
+    refSpace=await session.requestReferenceSpace(refSpaceType);
+  }catch(e){
+    addLog('Referanserom '+refSpaceType+' feilet ('+e.name+'), faller tilbake til local.');
+    refSpaceType='local';renderer.xr.setReferenceSpaceType('local');
+    refSpace=await session.requestReferenceSpace('local');
+  }
+  addLog('Referanserom i bruk: '+refSpaceType);
+  row('Referanserom',refSpaceType,refSpaceType==='local-floor'?'ok':'warn');
+  placed=false;placing=true;anchor=null;reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;currentYaw=null;
   if(session.enabledFeatures.has('hit-test')){
     const viewerSpace=await session.requestReferenceSpace('viewer');
     hitSource=await session.requestHitTestSource({space:viewerSpace});
-    statusEl.textContent='AR kjører med hit-test. Pek mot gulvet til ringen fester seg, trykk for å plassere henne.';
+    setGuide(GUIDE_SEARCH);
   }else{
-    figure.position.set(0,-1.2,-2);figure.visible=true;placed=true;
-    statusEl.textContent='AR kjører uten hit-test: hun er plassert ca. 2 m foran deg (fallback).';
+    hitSource=null;placing=false;
+    figure.position.set(0,refSpaceType==='local-floor'?0:-1.2,-2);figure.visible=true;placed=true;
+    setGuide('AR kjører uten hit-test: hun er plassert ca. 2 m foran deg (fallback).');
+    addLog('Plassering: fallback uten hit-test, ca. 2 m foran, referanserom '+refSpaceType+', anchor: nei.');
   }
-  session.addEventListener('select',()=>{
-    if(reticle.visible){figure.position.copy(reticle.position);figure.visible=true;placed=true;speak('Her står jeg, Frode!');}
-  });
-  document.getElementById('ov-exit').onclick=()=>session.end();
-  session.addEventListener('end',()=>{document.getElementById('overlay').style.display='none';statusEl.textContent='AR avsluttet. Kopier resultatet under og lim det inn til Eva.';});
-  const clock=new THREE.Clock();
-  renderer.setAnimationLoop((t,frame)=>{
-    if(frame&&hitSource){
-      const hits=frame.getHitTestResults(hitSource);
-      if(hits.length){const p=hits[0].getPose(refSpace);reticle.visible=true;reticle.position.set(p.transform.position.x,p.transform.position.y,p.transform.position.z);}
-      else reticle.visible=false;
+  session.addEventListener('select',async event=>{
+    if(!placing){
+      setGuide(GUIDE_PLACED);
+      return;
     }
-    if(figure.visible){figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
-      const cp=new THREE.Vector3();camera.getWorldPosition(cp);figure.lookAt(cp.x,figure.position.y,cp.z);}
+    if(!reticleReady||!reticle.visible){
+      setGuide('Ikke plassert ennå: ringen er ikke grønn. Godt lys, teksturert gulv, beveg telefonen sakte side til side og hold rolig til ringen blir grønn, trykk så.');
+      return;
+    }
+    figure.position.copy(reticle.position);figure.visible=true;placed=true;placing=false;
+    reticle.visible=false;reticleReady=false;
+    const pos=figure.position;
+    let anchorText='nei (fast posisjon)';
+    if(session.enabledFeatures.has('anchors')&&event.frame&&hitSource){
+      try{
+        const hits=event.frame.getHitTestResults(hitSource);
+        if(hits.length&&hits[0].createAnchor){
+          anchor=await hits[0].createAnchor();
+          anchorText='ja (forankret til gulvet)';
+        }else{
+          anchorText='nei (ingen hit ved trykk, fast posisjon)';
+        }
+      }catch(e){
+        anchor=null;
+        anchorText='nei (createAnchor feilet: '+e.name+', fast posisjon)';
+      }
+    }else if(!session.enabledFeatures.has('anchors')){
+      anchorText='nei (anchors ikke aktiv, fast posisjon)';
+    }
+    addLog('Plassering: referanserom '+refSpaceType+', anchor: '+anchorText+', posisjon x='+pos.x.toFixed(2)+' y='+pos.y.toFixed(2)+' z='+pos.z.toFixed(2)+'.');
+    setGuide(GUIDE_PLACED);
+    speak('Her står jeg, Frode!');
+  });
+  document.getElementById('ov-replace').onclick=()=>{
+    if(!hitSource){setGuide('Ingen hit-test i denne økten, så hun kan ikke plasseres på nytt her. Avslutt AR og start på nytt.');return;}
+    if(!placed&&placing){setGuide(GUIDE_SEARCH);return;}
+    if(anchor){try{anchor.delete();}catch(e){}anchor=null;}
+    placed=false;placing=true;figure.visible=false;
+    reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;
+    addLog('Re-plassering startet (gammel anchor slettet hvis den fantes).');
+    setGuide(GUIDE_SEARCH);
+  };
+  document.getElementById('ov-exit').onclick=()=>session.end();
+  session.addEventListener('end',()=>{document.getElementById('overlay').style.display='none';setGuide('AR avsluttet. Kopier resultatet under og lim det inn til Eva.');});
+  const clock=new THREE.Clock();
+  const rawPos=new THREE.Vector3(),camPos=new THREE.Vector3();
+  renderer.setAnimationLoop((t,frame)=>{
+    const dt=Math.min(clock.getDelta(),0.1);
+    if(frame&&placing&&hitSource){
+      const hits=frame.getHitTestResults(hitSource);
+      const pose=hits.length?hits[0].getPose(refSpace):null;
+      if(pose){
+        rawPos.set(pose.transform.position.x,pose.transform.position.y,pose.transform.position.z);
+        if(!reticleInit||reticle.position.distanceTo(rawPos)>0.5){
+          reticle.position.copy(rawPos);reticleInit=true;
+          stablePos=rawPos.clone();stableSince=t;
+        }else{
+          // Glatt ringen mot rå hit-posisjon i stedet for å hoppe hver frame.
+          const alpha=1-Math.exp(-dt*8);
+          reticle.position.lerp(rawPos,alpha);
+          if(!stablePos||stablePos.distanceTo(rawPos)>STABLE_RADIUS){
+            stablePos=rawPos.clone();stableSince=t;
+          }
+        }
+        reticle.visible=true;
+        reticleReady=(t-stableSince)>=STABLE_MS;
+        reticle.material.color.setHex(reticleReady?0x2ee66b:0xe8c877);
+        setGuide(reticleReady?GUIDE_READY:GUIDE_STABILISE);
+      }else{
+        reticle.visible=false;reticleReady=false;stableSince=null;stablePos=null;reticleInit=false;
+        setGuide(GUIDE_SEARCH);
+      }
+    }
+    if(frame&&anchor&&placed){
+      const anchorPose=frame.getPose(anchor.anchorSpace,refSpace);
+      if(anchorPose){
+        figure.position.set(anchorPose.transform.position.x,anchorPose.transform.position.y,anchorPose.transform.position.z);
+        figure.visible=true;
+      }
+    }
+    if(figure.visible){
+      figure.userData.armR.rotation.z=-0.9+Math.sin(clock.elapsedTime*4)*0.35;
+      // Kun yaw mot kamera, glattet — ingen pitch/roll, ingen lookAt-jitter.
+      camera.getWorldPosition(camPos);
+      const targetYaw=Math.atan2(camPos.x-figure.position.x,camPos.z-figure.position.z);
+      if(currentYaw===null)currentYaw=targetYaw;
+      let diff=targetYaw-currentYaw;
+      diff=Math.atan2(Math.sin(diff),Math.cos(diff));
+      currentYaw+=diff*(1-Math.exp(-dt*4));
+      figure.rotation.set(0,currentYaw,0);
+    }
     renderer.render(scene,camera);
   });
 }
